@@ -1,6 +1,6 @@
 # LiveBridge AI — implementation status
 
-**Updated:** 2026-11-27 (release 1.2.0: accounts, Google sign-in, top up, own keys; account mode run for real) · **Spec:** `livebridge_ai_claude_implementation.md` v1.0
+**Updated:** 2026-11-30 (release 1.2.2: review fixes for sign-in refresh, billing and session slots; 1.2.1: problem reports, hold / automatic switch) · **Spec:** `livebridge_ai_claude_implementation.md` v1.0
 
 ## Where it stands
 
@@ -50,7 +50,7 @@ the balance fell (19 021 → 18 652 units); Top up opened the checkout page; sig
 **Not run yet:** a purchase from the app, own-keys mode on the hosted gateway, and the remaining rows in
 `docs/manual-qa.md` (declined and expired sign-in, empty balance, the other banners, offline launch).
 
-## Bug reports and statistics on by default (plan `docs/plans/2026-11-27-bug-reports.md`, not released yet)
+## Bug reports and statistics on by default (plan `docs/plans/2026-11-27-bug-reports.md`, released in 1.2.1)
 
 | Part | State |
 |---|---|
@@ -60,6 +60,18 @@ the balance fell (19 021 → 18 652 units); Top up opened the checkout page; sig
 | Windows: Bluetooth / USB endpoints told apart | done (topology connector); compiled only by the Windows workflow |
 | Site endpoint `POST /api/services/v1/bug-reports/`, admin inbox, Telegram note with the log file | **deployed 2026-11-27** with the site's `./deploy.sh` (migration applied, health 200) |
 | Real report from the app reaching the site and the admin group | **done 2026-11-27**: the real app (this Mac, ephemeral settings) sent one through the bug icon; the site stored it (version, OS, platform, devices, log) and the admin-group note was delivered |
+
+## Review fixes (2026-11-30, released in 1.2.2; gateway and site parts deployed the same day)
+
+| Fix | Checked |
+|---|---|
+| A socket must send an accepted `session.configure` within 15 s, or it is closed with `session_expired` | tests; live on the hosted gateway (closed after 15.1 s) |
+| An own-keys session ends with `provider_unavailable` once the provider has refused every direction | tests; live with an invalid key (ended after 0.5 s, slot free again) |
+| One own-keys session per caller address; a newer one replaces the older (`session_replaced`) | tests; live |
+| Synthesis is charged when its first audio arrives, not before | tests only |
+| A device signed out on the site ends its running session (`invalid_token`); the usage is still charged | tests on both sides; not run against a real sign-out |
+| The request limiter forgets addresses that have been quiet for a minute | no test of its own |
+| App: a refresh lost to the network is asked once more after 2 s; a forced refresh never returns the refused token | tests only |
 
 ## Environment (M0)
 
