@@ -1,5 +1,5 @@
 // Session admission: per-mode caps, slots held back for paying accounts, and
-// one live session per account. Pure bookkeeping (integers and a Map) so it is
+// one live session per account and per own-keys caller. Pure bookkeeping (integers and a Map) so it is
 // free to call once per session; no timers, no I/O, no logging.
 
 export interface AdmissionCaps {
@@ -11,13 +11,16 @@ export interface AdmissionCaps {
 
 export type Who =
   | { mode: "token" }
-  | { mode: "keys" }
+  // `caller` is the address the request came from: own keys prove nothing about who asks, so one caller holds
+  // one keys slot at a time. Absent = not tracked.
+  | { mode: "keys"; caller?: string }
   | { mode: "account"; accountId: string; hasPurchase: boolean };
 
 // Opaque handle: identity is what matters. Pass it back to release().
 export interface Ticket {
   readonly mode: Who["mode"];
   readonly accountId?: string;
+  readonly caller?: string;
 }
 
 export type AdmitResult =
@@ -31,7 +34,8 @@ export class Admission {
   // Tickets that currently hold a slot. A replaced or released ticket is gone
   // from here, which is what makes a late release() of it a no-op.
   private readonly live = new Set<Ticket>();
-  private readonly byAccount = new Map<string, Ticket>();
+  // The live ticket of each account and of each own-keys caller.
+  private readonly byOwner = new Map<string, Ticket>();
 
   private readonly caps: AdmissionCaps;
 
@@ -40,17 +44,23 @@ export class Admission {
   }
 
   admit(who: Who): AdmitResult {
+    const ticket: Ticket =
+      who.mode === "account"
+        ? { mode: "account", accountId: who.accountId }
+        : who.mode === "keys"
+          ? { mode: "keys", caller: who.caller }
+          : { mode: "token" };
+    const owner = ownerOf(ticket);
+    const old = owner === undefined ? undefined : this.byOwner.get(owner);
+    if (old) {
+      // The new session takes over the old one's slot: counts stay put, so
+      // this succeeds even when every cap is full.
+      this.live.delete(old);
+      this.live.add(ticket);
+      this.byOwner.set(owner!, ticket);
+      return { ok: true, ticket, replaces: old };
+    }
     if (who.mode === "account") {
-      const old = this.byAccount.get(who.accountId);
-      if (old) {
-        // The new session takes over the old one's slot: counts stay put, so
-        // this succeeds even when every cap is full.
-        const ticket: Ticket = { mode: "account", accountId: who.accountId };
-        this.live.delete(old);
-        this.live.add(ticket);
-        this.byAccount.set(who.accountId, ticket);
-        return { ok: true, ticket, replaces: old };
-      }
       const hold = who.hasPurchase ? 0 : this.caps.paidReserved;
       if (
         this.accountUsed >= this.caps.account - hold ||
@@ -58,32 +68,33 @@ export class Admission {
       ) {
         return { ok: false };
       }
-      const ticket: Ticket = { mode: "account", accountId: who.accountId };
       this.accountUsed++;
-      this.totalUsed++;
-      this.live.add(ticket);
-      this.byAccount.set(who.accountId, ticket);
-      return { ok: true, ticket };
-    }
-    if (this.totalUsed >= this.caps.total) return { ok: false };
-    if (who.mode === "keys") {
-      if (this.keysUsed >= this.caps.keys) return { ok: false };
-      this.keysUsed++;
+    } else {
+      if (this.totalUsed >= this.caps.total) return { ok: false };
+      if (who.mode === "keys") {
+        if (this.keysUsed >= this.caps.keys) return { ok: false };
+        this.keysUsed++;
+      }
     }
     this.totalUsed++;
-    const ticket: Ticket = { mode: who.mode };
     this.live.add(ticket);
+    if (owner !== undefined) this.byOwner.set(owner, ticket);
     return { ok: true, ticket };
   }
 
   release(ticket: Ticket): void {
     if (!this.live.delete(ticket)) return;
     this.totalUsed--;
-    if (ticket.mode === "account") {
-      this.accountUsed--;
-      if (ticket.accountId !== undefined) this.byAccount.delete(ticket.accountId);
-    } else if (ticket.mode === "keys") {
-      this.keysUsed--;
-    }
+    if (ticket.mode === "account") this.accountUsed--;
+    else if (ticket.mode === "keys") this.keysUsed--;
+    const owner = ownerOf(ticket);
+    if (owner !== undefined) this.byOwner.delete(owner);
   }
+}
+
+/** What a ticket's one-at-a-time rule is keyed by; undefined = no such rule. */
+function ownerOf(ticket: Ticket): string | undefined {
+  if (ticket.mode === "account") return `account:${ticket.accountId}`;
+  if (ticket.mode === "keys" && ticket.caller !== undefined) return `keys:${ticket.caller}`;
+  return undefined;
 }

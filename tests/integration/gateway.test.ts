@@ -1574,7 +1574,7 @@ test("keys mode: the session's providers are built by providersFor from exactly 
   assert.deepEqual(Object.keys(issued.body), TOKEN_REPLY_KEYS);
   assert.deepEqual(asked, [{ elevenlabs: ELEVENLABS_KEY, gemini: GEMINI_KEY }]);
   // Any Authorization header is ignored in keys mode.
-  assert.equal((await requestSession(base, KEYS_REQUEST, "not-a-token")).status, 201);
+  assert.equal((await requestSession(base, KEYS_REQUEST, "not-a-token", "203.0.113.20")).status, 201);
 
   const client = await TestClient.open(base, issued.body.token!);
   await client.configure();
@@ -1706,7 +1706,7 @@ test("a full cap is 429 session_limit: per mode and in total", async () => {
     env: { MAX_SESSIONS: "2", MAX_KEYS_SESSIONS: "1", MAX_ACCOUNT_SESSIONS: "1" },
   });
   assert.equal((await requestSession(base, KEYS_REQUEST)).status, 201);
-  const keysFull = await requestSession(base, KEYS_REQUEST);
+  const keysFull = await requestSession(base, KEYS_REQUEST, undefined, "203.0.113.20");
   assert.equal(keysFull.status, 429);
   assert.deepEqual(keysFull.body, { error: "session_limit" });
   assert.equal((await requestSession(base, { mode: "account" }, ACCOUNT_TOKEN)).status, 201);
@@ -2181,4 +2181,149 @@ test("token and keys sessions may name any voice, as before", async () => {
   await client.configure({ voices: { out: STRANGER_CLONE } });
   await client.message("session.ready");
   assert.equal(state.calls, 0);
+});
+
+// ---- a slot is for a working session: unconfigured sockets, refused keys, one own-keys session per caller ----
+
+const fatalError = (client: TestClient) =>
+  client.waitFor(
+    () =>
+      client.messages.find(
+        (m): m is Extract<ServerMessage, { type: "error" }> => m.type === "error" && m.fatal,
+      ),
+    "a fatal error",
+    5000,
+  );
+
+test("a connected socket that never configures is closed, and its slot is free again", async () => {
+  const { base } = await start({
+    env: { MAX_SESSIONS: "2", MAX_KEYS_SESSIONS: "1" },
+    providersFor: () => createFakeProviders({ delayMs: 2 }),
+    configureTimeoutMs: 150,
+  });
+  const issued = await requestSession(base, KEYS_REQUEST);
+  const squatter = await TestClient.open(base, issued.body.token!);
+  assert.equal((await requestSession(base, KEYS_REQUEST, undefined, "203.0.113.20")).status, 429);
+  const fatal = await fatalError(squatter);
+  assert.equal(fatal.code, "session_expired");
+  await squatter.waitFor(() => squatter.closed, "the socket to close", 2000);
+  assert.equal((await requestSession(base, KEYS_REQUEST, undefined, "203.0.113.20")).status, 201);
+});
+
+test("a session that configures in time is not closed by the configure deadline", async () => {
+  const { base } = await start({ configureTimeoutMs: 150 });
+  const client = await TestClient.connect(base);
+  await client.configure();
+  await sleep(300);
+  assert.equal(client.closed, false);
+  assert.ok(!client.messages.some((m) => m.type === "error" && m.fatal));
+});
+
+test("keys mode: a session whose provider refuses every direction ends, and its slot is free again", async () => {
+  const { base } = await start({
+    env: { MAX_SESSIONS: "2", MAX_KEYS_SESSIONS: "1" },
+    providersFor: () => createFakeProviders({ delayMs: 2, failOpen: { stt: true, tts: true } }),
+  });
+  const issued = await requestSession(base, KEYS_REQUEST);
+  const client = await TestClient.open(base, issued.body.token!);
+  // The session may end before or after it announces itself; either way the fatal error follows.
+  client.configure().catch(() => {});
+  const fatal = await fatalError(client);
+  assert.equal(fatal.code, "provider_unavailable");
+  // The direction said why before the session ended.
+  assert.ok(client.messages.some((m) => m.type === "error" && !m.fatal && m.code === "provider_unavailable"));
+  await client.waitFor(() => client.closed, "the socket to close", 2000);
+  assert.equal((await requestSession(base, KEYS_REQUEST, undefined, "203.0.113.20")).status, 201);
+});
+
+test("token mode: a session whose provider gave up stays open, as before", async () => {
+  const { base } = await start({ fake: { failOpen: { stt: true, tts: true } } });
+  const client = await TestClient.connect(base);
+  await client.configure();
+  await sleep(400);
+  assert.equal(client.closed, false);
+  assert.ok(!client.messages.some((m) => m.type === "error" && m.fatal));
+});
+
+test("keys mode: a caller's newer session replaces its older one; another caller gets its own slot", async () => {
+  const { base } = await start({
+    env: { MAX_SESSIONS: "3", MAX_KEYS_SESSIONS: "2" },
+    providersFor: () => createFakeProviders({ delayMs: 2 }),
+  });
+  const first = await requestSession(base, KEYS_REQUEST, undefined, "203.0.113.7");
+  const older = await TestClient.open(base, first.body.token!);
+  await older.configure();
+  const second = await requestSession(base, KEYS_REQUEST, undefined, "203.0.113.7");
+  assert.equal(second.status, 201);
+  const fatal = await fatalError(older);
+  assert.equal(fatal.code, "session_replaced");
+  const newer = await TestClient.open(base, second.body.token!);
+  await newer.configure();
+  // One caller holds one slot: the second keys slot is still there for someone else.
+  assert.equal((await requestSession(base, KEYS_REQUEST, undefined, "203.0.113.8")).status, 201);
+  assert.equal((await requestSession(base, KEYS_REQUEST, undefined, "203.0.113.9")).status, 429);
+});
+
+test("account mode: synthesis that fails before any audio is not charged", async () => {
+  const inner = createFakeProviders({ delayMs: 2, transcripts: ["Salom, ishlar qalay?"] });
+  const factory: ProviderFactory = {
+    ...inner,
+    tts: (options) => {
+      const tts = inner.tts(options);
+      return Object.assign(Object.create(Object.getPrototypeOf(tts)), tts, {
+        synthesize: async () => {
+          throw new ProviderError("synthesis_down", "the provider refused the turn");
+        },
+      });
+    },
+  };
+  const { base, site } = await startWithSite(chargingFrom([480, 470]), {
+    env: { USAGE_REPORT_SECONDS: "2" },
+    factory,
+  });
+  const issued = await requestSession(base, { mode: "account" }, ACCOUNT_TOKEN);
+  const client = await TestClient.open(base, issued.body.token!);
+  await client.configure();
+  await pushToTalk(client, 1);
+  await client.waitFor(
+    () => client.messages.some((m) => m.type === "error" && m.code === "tts_failed"),
+    "tts_failed",
+    5000,
+  );
+  await client.waitFor(
+    () => usageReports(site).length >= 1,
+    "a usage report",
+    5000,
+  );
+  assert.deepEqual(usageReports(site)[0], {
+    account_id: "acc-1",
+    session_id: issued.body.session_id,
+    seq: 0,
+    stt_ms_out: 600,
+    stt_ms_in: 0,
+    tts_chars: 0,
+  });
+});
+
+test("account mode: a device signed out on the site ends its running session with invalid_token", async () => {
+  const signedOut = { now: false };
+  const { base, site } = await startWithSite(
+    (path, body) =>
+      path.endsWith("/usage/")
+        ? { status: 200, body: { charged_units: 20, balance_units: 480, revoked: signedOut.now } }
+        : { status: 200, body: { ...ACCOUNTS[ACCOUNT_TOKEN], device: "17" } },
+    { env: { USAGE_REPORT_SECONDS: "2" } },
+  );
+  const issued = await requestSession(base, { mode: "account" }, ACCOUNT_TOKEN);
+  const client = await TestClient.open(base, issued.body.token!);
+  await client.configure();
+  signedOut.now = true;
+  await pushToTalk(client, 1);
+  const fatal = await fatalError(client);
+  assert.equal(fatal.code, "invalid_token");
+  assert.equal((usageReports(site)[0] as { device?: string }).device, "17");
+  // The balance of that last report still reached the client before the session ended.
+  const at = (type: string) => client.messages.findLastIndex((m) => m.type === type);
+  assert.ok(at("account.balance") < client.messages.indexOf(fatal));
+  await client.waitFor(() => client.closed, "the socket to close", 2000);
 });

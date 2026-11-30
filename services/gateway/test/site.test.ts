@@ -216,3 +216,39 @@ test("site: every call opens its own connection (none is pooled for reuse)", asy
     },
   );
 });
+
+test("site: authorize passes the device on, and usage says when it was signed out", async () => {
+  await withSite(
+    (path) =>
+      path.endsWith("/authorize/")
+        ? { status: 200, body: { account_id: "acc-1", balance_units: 42, has_purchase: true, device: "17" } }
+        : { status: 200, body: { charged_units: 7, balance_units: 93, revoked: true } },
+    async (site, client) => {
+      assert.deepEqual(await client.authorize(TOKEN), {
+        accountId: "acc-1",
+        balanceUnits: 42,
+        hasPurchase: true,
+        deviceId: "17",
+      });
+      assert.deepEqual(await client.usage({ ...REPORT, device: "17" }), {
+        chargedUnits: 7,
+        balanceUnits: 93,
+        revoked: true,
+      });
+      assert.deepEqual(site.requests[1]!.body, { ...REPORT, device: "17" });
+    },
+  );
+});
+
+test("site: a device that is not a string is left out, and only `revoked: true` counts", async () => {
+  await withSite(
+    (path) =>
+      path.endsWith("/authorize/")
+        ? { status: 200, body: { account_id: "acc-1", balance_units: 42, has_purchase: true, device: 17 } }
+        : { status: 200, body: { charged_units: 7, balance_units: 93, revoked: "yes" } },
+    async (_site, client) => {
+      assert.deepEqual(await client.authorize(TOKEN), { accountId: "acc-1", balanceUnits: 42, hasPurchase: true });
+      assert.deepEqual(await client.usage(REPORT), { chargedUnits: 7, balanceUnits: 93 });
+    },
+  );
+});

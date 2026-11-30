@@ -49,6 +49,8 @@ export interface PipelineDeps {
   meter?: UsageMeter;
   /** Called when speech-to-text recognised something: a non-empty partial or a non-empty committed segment. */
   onSpeech?(): void;
+  /** Called once this direction stops trying to reach its provider (`gaveUp`). */
+  onGaveUp?(): void;
 }
 
 interface Turn {
@@ -81,6 +83,8 @@ const jitteredBackoff = (attempt: number) =>
 
 export class DirectionPipeline {
   ready = false;
+  /** The provider refused for good, or every reconnect attempt failed: this direction will not come back. */
+  gaveUp = false;
   private readonly deps: PipelineDeps;
   private readonly translator: StreamingTranslator;
   private stt: StreamingSTT | null = null;
@@ -397,6 +401,8 @@ export class DirectionPipeline {
         "provider_unavailable",
         `speech provider unavailable (${code}); restart the session after fixing it`,
       );
+      this.gaveUp = true;
+      this.deps.onGaveUp?.();
       return;
     }
     this.error(
@@ -648,12 +654,13 @@ export class DirectionPipeline {
         }),
       );
 
-    this.deps.meter?.addTts(text);
     try {
       await tts.synthesize(
         text,
         (pcm) => {
           if (signal.aborted) return;
+          // Counted when the first audio arrives: a turn that fails or is cancelled before any audio costs nothing.
+          if (firstAudio === undefined) this.deps.meter?.addTts(text);
           firstAudio ??= nowMs();
           audioBytes += pcm.byteLength;
           let buffered = 0;

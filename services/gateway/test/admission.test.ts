@@ -130,3 +130,39 @@ test("admission: releasing frees the per-mode slot, not just the total", () => {
   a.release(at);
   assert.ok(a.admit(paid("a2")).ok, "account slot reopens");
 });
+
+const keysFrom = (caller: string) => ({ mode: "keys", caller }) as const;
+
+test("admission: a caller's second keys session replaces its first, even when the keys cap is full", () => {
+  const a = new Admission({ total: 10, account: 10, keys: 1, paidReserved: 0 });
+  const first = ticketOf(a.admit(keysFrom("203.0.113.7")));
+  const again = a.admit(keysFrom("203.0.113.7"));
+  assert.ok(again.ok);
+  assert.equal(again.replaces, first);
+  // The slot was taken over, not added: another caller still finds the cap full.
+  assert.equal(a.admit(keysFrom("203.0.113.8")).ok, false);
+  a.release(first); // a late release of the replaced ticket changes nothing
+  assert.equal(a.admit(keysFrom("203.0.113.8")).ok, false);
+  a.release(again.ticket);
+  assert.ok(a.admit(keysFrom("203.0.113.8")).ok);
+});
+
+test("admission: keys sessions of different callers each take a slot; one caller cannot take two", () => {
+  const a = new Admission({ total: 10, account: 10, keys: 2, paidReserved: 0 });
+  const first = a.admit(keysFrom("203.0.113.7"));
+  const again = a.admit(keysFrom("203.0.113.7"));
+  const other = a.admit(keysFrom("203.0.113.8"));
+  assert.ok(first.ok && again.ok && other.ok);
+  assert.equal(first.replaces, undefined);
+  assert.equal(again.replaces, first.ticket);
+  assert.equal(other.replaces, undefined);
+  assert.equal(a.admit(keysFrom("203.0.113.9")).ok, false);
+});
+
+test("admission: a released keys ticket lets its caller in again without replacement", () => {
+  const a = new Admission({ total: 10, account: 10, keys: 2, paidReserved: 0 });
+  a.release(ticketOf(a.admit(keysFrom("203.0.113.7"))));
+  const r = a.admit(keysFrom("203.0.113.7"));
+  assert.ok(r.ok);
+  assert.equal(r.replaces, undefined);
+});

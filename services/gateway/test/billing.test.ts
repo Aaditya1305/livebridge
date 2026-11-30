@@ -441,3 +441,40 @@ test("reporter: while a report is unanswered an interval sends nothing; stop() w
   );
   assert.deepEqual(balances, []);
 });
+
+test("reporter: each report names the device, and a signed-out device ends the session after its balance", async (t) => {
+  const tick = clock(t);
+  const bodies: UsageReport[] = [];
+  const answers: { revoked?: true }[] = [{}, { revoked: true }];
+  const site: SiteClient = {
+    authorize: () => Promise.reject(new Error("not used")),
+    usage: async (report) => {
+      bodies.push(report);
+      return { chargedUnits: 1, balanceUnits: 900 - bodies.length, ...answers.shift() };
+    },
+  };
+  const { reporter, meter, balances, fatals } = reporterWith(site, { deviceId: "17" });
+  reporter.start();
+  meter.addStt("out", 32_000);
+  await tick();
+  assert.deepEqual(fatals, []);
+  meter.addStt("out", 32_000);
+  await tick();
+  assert.deepEqual(bodies.map((body) => body.device), ["17", "17"]);
+  // The usage was charged and its balance passed on; then the session is told to end.
+  assert.deepEqual(balances, [899, 898]);
+  assert.deepEqual(fatals, ["invalid_token"]);
+  meter.addStt("out", 32_000);
+  await tick();
+  assert.equal(bodies.length, 2, "no report after the fatal");
+});
+
+test("reporter: without a device the reports carry none", async (t) => {
+  const tick = clock(t);
+  const { site, bodies } = fakeSite([900]);
+  const { reporter, meter } = reporterWith(site);
+  reporter.start();
+  meter.addStt("out", 32_000);
+  await tick();
+  assert.equal("device" in JSON.parse(bodies[0]!), false);
+});

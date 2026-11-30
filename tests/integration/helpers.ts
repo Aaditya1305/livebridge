@@ -46,6 +46,7 @@ export async function startGateway(
     providersFor?: GatewayOptions["providersFor"];
     sessionTokenTtlMs?: number;
     idleTimeoutMs?: number;
+    configureTimeoutMs?: number;
   } = {},
 ) {
   const logLines: string[] = [];
@@ -72,6 +73,7 @@ export async function startGateway(
     providersFor: options.providersFor,
     sessionTokenTtlMs: options.sessionTokenTtlMs,
     idleTimeoutMs: options.idleTimeoutMs,
+    configureTimeoutMs: options.configureTimeoutMs,
   });
   const port = await gateway.listen();
   return { gateway, port, base: `http://127.0.0.1:${port}`, logLines, config };
@@ -103,16 +105,21 @@ export type SessionReply = {
 
 /**
  * POST /v1/sessions with a request body (an object is sent as JSON, a string as it is) and, when given, a bearer
- * token. `text` is the reply exactly as sent.
+ * token and a caller address. `text` is the reply exactly as sent.
  */
 export async function requestSession(
   base: string,
   body?: object | string,
   token?: string,
+  /** The caller's address as the reverse proxy would name it; absent = the loopback address itself. */
+  caller?: string,
 ) {
   const response = await fetch(`${base}/v1/sessions`, {
     method: "POST",
-    headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+    headers: {
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      ...(caller === undefined ? {} : { "x-forwarded-for": caller }),
+    },
     body:
       body === undefined || typeof body === "string"
         ? body

@@ -27,15 +27,18 @@ export type UsageReport = {
   stt_ms_out: number;
   stt_ms_in: number;
   tts_chars: number;
+  /** The connected app the session belongs to, as `authorize` named it; absent when the site named none. */
+  device?: string;
 };
 
 export type SiteClient = {
   authorize(
     accessToken: string,
-  ): Promise<{ accountId: string; balanceUnits: number; hasPurchase: boolean }>;
+  ): Promise<{ accountId: string; balanceUnits: number; hasPurchase: boolean; deviceId?: string }>;
+  /** `revoked`: the report's device was signed out on the site (the usage is charged all the same). */
   usage(
     report: UsageReport,
-  ): Promise<{ chargedUnits: number; balanceUnits: number }>;
+  ): Promise<{ chargedUnits: number; balanceUnits: number; revoked?: true }>;
 };
 
 const AUTHORIZE_PATH = "/internal/livebridge/v1/authorize/";
@@ -138,6 +141,7 @@ export function createSiteClient(options: {
         accountId: body.account_id,
         balanceUnits: body.balance_units,
         hasPurchase: body.has_purchase,
+        ...(typeof body.device === "string" && body.device ? { deviceId: body.device } : {}),
       };
     },
     async usage(report) {
@@ -149,6 +153,7 @@ export function createSiteClient(options: {
       return {
         chargedUnits: body.charged_units,
         balanceUnits: body.balance_units,
+        ...(body.revoked === true ? { revoked: true as const } : {}),
       };
     },
   };

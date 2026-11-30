@@ -62,8 +62,10 @@ On an automatic reconnect only the terminal refusals end the session that way: `
 `balance_empty`, `billing_unavailable`, `accounts_unavailable`, `bad_request`. `session_limit`, `rate_limited`,
 `gateway_error` and an unreachable gateway are retried at the next reconnect; when the last attempt fails the session
 ends with `gateway_unreachable`. In account mode the gateway also ends a running session with the fatal codes
-`balance_exhausted`, `billing_unavailable`, `idle_timeout` (10 minutes without speech) and `session_replaced` (the
-account continued on another device).
+`balance_exhausted`, `billing_unavailable`, `idle_timeout` (10 minutes without speech), `session_replaced` (the
+account continued on another device) and `invalid_token` (this device was signed out on the site: the app refreshes
+its token, and signs out when the site refuses that). An own-keys session also ends with `session_replaced` when the
+same address starts another one, and with `provider_unavailable` once the provider has refused every direction.
 
 A voice id is 10 to 40 ASCII letters and digits. Anything else is treated as absent — the start is not refused — and
 the host sends `voices: { out?, in? }` in `session.configure` only for the ids that are set.

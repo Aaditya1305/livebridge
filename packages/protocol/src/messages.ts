@@ -122,7 +122,9 @@ export type ErrorCode =
   | "balance_exhausted"
   | "billing_unavailable"
   | "idle_timeout"
-  | "session_replaced";
+  | "session_replaced"
+  // The device was signed out on the site while its session ran; the app signs in again.
+  | "invalid_token";
 
 /**
  * Why a committed turn was neither translated nor spoken.

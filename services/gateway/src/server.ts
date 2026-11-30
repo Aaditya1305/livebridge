@@ -42,6 +42,8 @@ const SESSION_REQUESTS_PER_MINUTE = 20;
 const VOICES_CACHE_MS = 600_000;
 const MAX_SESSION_REQUEST_BYTES = 4096;
 const MAX_KEY_VOICE_LISTS = 50;
+/** A connected socket must send an accepted `session.configure` within this, or it gives its slot back. */
+const CONFIGURE_TIMEOUT_MS = 15_000;
 
 export interface Gateway {
   listen(): Promise<number>;
@@ -64,6 +66,8 @@ export interface GatewayOptions {
   sessionTokenTtlMs?: number;
   /** How long a session may go without recognised speech. Default `IDLE_TIMEOUT_MINUTES`; 0 = never. */
   idleTimeoutMs?: number;
+  /** How long a connected socket may take to send an accepted `session.configure`. Default 15 seconds. */
+  configureTimeoutMs?: number;
 }
 
 function bearer(req: IncomingMessage): string {
@@ -125,6 +129,7 @@ export function createGateway({
       : factory,
   sessionTokenTtlMs = SESSION_TOKEN_TTL_MS,
   idleTimeoutMs = config.IDLE_TIMEOUT_MINUTES * 60_000,
+  configureTimeoutMs = CONFIGURE_TIMEOUT_MS,
 }: GatewayOptions): Gateway {
   /**
    * Issued but not yet connected: token -> what the session needs. A token is consumed by the first upgrade; a keys
@@ -188,17 +193,33 @@ export function createGateway({
   const staticTokenOk = (req: IncomingMessage) =>
     config.GATEWAY_ACCESS_TOKEN !== "" && safeEqual(bearer(req), config.GATEWAY_ACCESS_TOKEN);
 
-  /** The account's newer session has taken this ticket's slot: void the older token, or end the older session. */
+  /**
+   * A newer session of the same account, or of the same own-keys caller, has taken this ticket's slot: void the older
+   * token, or end the older session.
+   */
   const replace = (old: Ticket) => {
     for (const [token, entry] of pending)
       if (entry.ticket === old) return void forget(token);
-    sessions.get(old)?.end("session_replaced", "a newer session of this account started");
+    sessions.get(old)?.end(
+      "session_replaced",
+      old.mode === "account"
+        ? "a newer session of this account started"
+        : "a newer own-keys session from this address started",
+    );
   };
 
+  let sweptAt = 0;
   const rateLimited = (ip: string) => {
-    const cutoff = Date.now() - 60_000;
+    const now = Date.now();
+    const cutoff = now - 60_000;
+    // Once a minute, addresses that have gone quiet are forgotten: the map holds only recent callers.
+    if (now - sweptAt >= 60_000) {
+      sweptAt = now;
+      for (const [address, seen] of recentRequests)
+        if (seen.at(-1)! <= cutoff) recentRequests.delete(address);
+    }
     const hits = (recentRequests.get(ip) ?? []).filter((t) => t > cutoff);
-    hits.push(Date.now());
+    hits.push(now);
     recentRequests.set(ip, hits);
     return hits.length > SESSION_REQUESTS_PER_MINUTE;
   };
@@ -361,7 +382,11 @@ export function createGateway({
           })
         : factory;
     prune();
-    const admitted = admission.admit(auth);
+    // Own keys prove nothing about who asks: one caller address holds one keys slot, and its newer session
+    // replaces its older one (which is also what lets a dropped connection come back at once).
+    const admitted = admission.admit(
+      auth.mode === "keys" ? { mode: "keys", caller: callerAddress(req) } : auth,
+    );
     if (!admitted.ok) return json(res, 429, { error: "session_limit" });
     const id = randomUUID();
     if (admitted.replaces) {
@@ -448,6 +473,7 @@ export function createGateway({
         log,
         retryDelayMs,
         idleTimeoutMs,
+        configureTimeoutMs,
         auth: entry.auth,
         site,
         voiceAllowed: entry.auth.mode === "account" ? accountVoiceAllowed : undefined,

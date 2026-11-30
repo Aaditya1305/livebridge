@@ -22,7 +22,7 @@ import type { SiteClient } from "./site.ts";
 export type SessionAuth =
   | { mode: "token" }
   | { mode: "keys" }
-  | { mode: "account"; accountId: string; hasPurchase: boolean; balanceUnits: number };
+  | { mode: "account"; accountId: string; hasPurchase: boolean; balanceUnits: number; deviceId?: string };
 
 export interface SessionDeps {
   id: string;
@@ -34,6 +34,8 @@ export interface SessionDeps {
   retryDelayMs?: (attempt: number) => number;
   /** No recognised speech for this long ends the session; 0 = never. */
   idleTimeoutMs: number;
+  /** A socket that has not sent an accepted `session.configure` by then is closed; 0 = never. */
+  configureTimeoutMs: number;
   auth: SessionAuth;
   site?: SiteClient;
   /** Account sessions only: whether the client may choose this voice. */
@@ -54,6 +56,7 @@ export class Session {
   private badFrames = 0;
   private readonly expiry: NodeJS.Timeout;
   private idle?: NodeJS.Timeout;
+  private unconfigured?: NodeJS.Timeout;
   private lastSpeech = Date.now();
   /** Account sessions only. */
   private readonly meter?: UsageMeter;
@@ -68,6 +71,7 @@ export class Session {
         // An account session is only ever authorized by a site, so there is one.
         site: deps.site!,
         accountId: deps.auth.accountId,
+        deviceId: deps.auth.deviceId,
         sessionId: deps.id,
         meter: this.meter,
         everyMs: deps.config.USAGE_REPORT_SECONDS * 1000,
@@ -76,12 +80,11 @@ export class Session {
           this.send({ v: 1, type: "account.balance", balance_units: units }),
         onFatal: (code) => {
           deps.log.warn("billing.fatal", { session: deps.id, code });
-          this.end(
-            code,
-            code === "balance_exhausted"
-              ? "the account balance is used up"
-              : "usage could not be reported; billing is unavailable",
-          );
+          this.end(code, {
+            balance_exhausted: "the account balance is used up",
+            billing_unavailable: "usage could not be reported; billing is unavailable",
+            invalid_token: "this device was signed out of the account",
+          }[code]);
         },
       });
     }
@@ -90,6 +93,7 @@ export class Session {
       deps.config.MAX_SESSION_MINUTES * 60_000,
     );
     if (deps.idleTimeoutMs > 0) this.armIdle(deps.idleTimeoutMs);
+    this.armConfigure();
     deps.socket.on("message", (data, isBinary) =>
       this.onMessage(data, isBinary),
     );
@@ -107,6 +111,7 @@ export class Session {
     this.phase = "closed";
     clearTimeout(this.expiry);
     clearTimeout(this.idle);
+    clearTimeout(this.unconfigured);
     for (const pipeline of this.pipelines.values()) pipeline.close();
     this.pipelines.clear();
     // The final report goes out in the background; only a gateway shutdown waits for it.
@@ -114,6 +119,15 @@ export class Session {
     this.deps.socket.close();
     this.deps.log.info("session.closed", { session: this.deps.id });
     this.deps.onClosed();
+  }
+
+  /** A slot is for a session, not for an open socket: one that does not configure in time gives it back. */
+  private armConfigure() {
+    if (this.deps.configureTimeoutMs <= 0) return;
+    this.unconfigured = setTimeout(
+      () => this.end("session_expired", "session.configure did not arrive in time"),
+      this.deps.configureTimeoutMs,
+    );
   }
 
   /** One timer per session; speech only records a time, and the timer re-arms for what is left when it fires. */
@@ -237,12 +251,14 @@ export class Session {
     }
     // Phase "configuring" while the voices are checked, so a second configure cannot slip in.
     this.phase = "configuring";
+    clearTimeout(this.unconfigured);
     const named = [message.voices?.out, message.voices?.in].filter((v) => v !== undefined);
     if (this.deps.voiceAllowed && named.length) {
       const allowed = await Promise.all(named.map(this.deps.voiceAllowed));
       if (this.phase !== "configuring") return;
       if (!allowed.every(Boolean)) {
         this.phase = "new";
+        this.armConfigure();
         return this.error("bad_message", "voice is not on the allowed list");
       }
     }
@@ -270,6 +286,7 @@ export class Session {
           retryDelayMs: this.deps.retryDelayMs,
           meter: this.meter,
           onSpeech: this.onSpeech,
+          onGaveUp: this.onGaveUp,
         }),
       );
     }
@@ -294,6 +311,16 @@ export class Session {
 
   private readonly onSpeech = () => {
     this.lastSpeech = Date.now();
+  };
+
+  /**
+   * An own-keys session whose every direction has given up on its provider (a refused key, usually) can do nothing
+   * more: it ends, so the slot is not held until the idle timeout. The direction's own error has already said why.
+   */
+  private readonly onGaveUp = () => {
+    if (this.deps.auth.mode !== "keys") return;
+    if (![...this.pipelines.values()].every((pipeline) => pipeline.gaveUp)) return;
+    this.end("provider_unavailable", "the speech provider refused this session; check your API keys");
   };
 
   /** Sent after configuration and again whenever a direction's provider state changes — never optimistically. */

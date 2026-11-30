@@ -45,6 +45,8 @@ export class UsageMeter {
 export interface ReporterOptions {
   site: SiteClient;
   accountId: string;
+  /** The connected app the session belongs to, sent with every report so the site can say it was signed out. */
+  deviceId?: string;
   sessionId: string;
   meter: UsageMeter;
   everyMs: number;
@@ -55,8 +57,11 @@ export interface ReporterOptions {
   /** The balance the site answered after a report it accepted. */
   onBalance(units: number): void;
   /** The session must end. Called at most once, and never once stop() has begun. */
-  onFatal(code: "balance_exhausted" | "billing_unavailable"): void;
+  onFatal(code: FatalCode): void;
 }
+
+/** `invalid_token`: the session's device was signed out on the site. */
+export type FatalCode = "balance_exhausted" | "billing_unavailable" | "invalid_token";
 
 export class BillingReporter {
   private readonly options: ReporterOptions;
@@ -101,8 +106,11 @@ export class BillingReporter {
     let report = this.pending ?? this.cut();
     while (report) {
       let balance: number;
+      let revoked: boolean;
       try {
-        ({ balanceUnits: balance } = await this.options.site.usage(report));
+        const answer = await this.options.site.usage(report);
+        balance = answer.balanceUnits;
+        revoked = answer.revoked === true;
       } catch (error) {
         // Every failure counts, whatever the site said; the same report goes again at the next interval.
         this.failed(report, ++this.failures, error);
@@ -120,6 +128,7 @@ export class BillingReporter {
         this.options.log.error("billing.callback_failed", { session: this.options.sessionId });
       }
       if (exhausted) return this.die("balance_exhausted");
+      if (revoked) return this.die("invalid_token");
       // More was used than one report may carry: the rest goes now, not at the next interval.
       report = this.carried() ? this.cut() : null;
     }
@@ -166,6 +175,7 @@ export class BillingReporter {
       account_id: this.options.accountId,
       session_id: this.options.sessionId,
       seq: this.seq,
+      ...(this.options.deviceId === undefined ? {} : { device: this.options.deviceId }),
       stt_ms_out: Math.min(carry.sttMsOut, MAX_STT_MS),
       stt_ms_in: Math.min(carry.sttMsIn, MAX_STT_MS),
       tts_chars: Math.min(carry.ttsChars, MAX_TTS_CHARS),
@@ -186,7 +196,7 @@ export class BillingReporter {
     this.failures = 0;
   }
 
-  private die(code: "balance_exhausted" | "billing_unavailable") {
+  private die(code: FatalCode) {
     this.fatal = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
