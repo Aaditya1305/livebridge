@@ -355,6 +355,9 @@ class _Reply {
   }
 }
 
+/// How long after a refresh failed on the network it is asked once more.
+const Duration _refreshRetryPause = Duration(seconds: 2);
+
 /// Keeps the access token fresh. One refresh at a time — every caller awaits the same one — and the new refresh token
 /// is handed to `onRefreshed` (which saves it) before anyone gets the new access token, because the site signs the
 /// device out when a retired refresh token is presented.
@@ -365,7 +368,9 @@ class TokenKeeper {
     String? refreshToken,
     TokenPair? pair,
     DateTime Function()? now,
+    Future<void> Function(Duration)? delay,
   }) : _now = now ?? DateTime.now,
+       _delay = delay ?? Future<void>.delayed,
        _refreshToken = pair?.refreshToken ?? refreshToken,
        _accessToken = pair?.accessToken,
        _expiresAt = pair?.expiresAt;
@@ -376,6 +381,7 @@ class TokenKeeper {
   /// callers of that refresh.
   final Future<void> Function(TokenPair pair) onRefreshed;
   final DateTime Function() _now;
+  final Future<void> Function(Duration) _delay;
 
   String? _refreshToken;
   String? _accessToken;
@@ -386,6 +392,9 @@ class TokenKeeper {
   TokenPair? _unsaved;
   Future<String>? _inFlight;
   Object? _ticket;
+
+  /// The ticket of the last run that got a new pair from the site (a run may also only save an earlier pair).
+  Object? _refreshedBy;
   int _epoch = 0;
 
   /// When the access token in memory stops being valid; null when there is none.
@@ -427,7 +436,15 @@ class TokenKeeper {
   /// that could not be saved earlier is saved first; if that fails again the error is rethrown.
   Future<String> accessToken({Duration minRemaining = const Duration(seconds: 60), bool force = false}) {
     final inFlight = _inFlight;
-    if (inFlight != null) return inFlight;
+    if (inFlight != null) {
+      if (!force) return inFlight;
+      // A forced caller was just refused with the token in memory. A run that asks the site answers with a new one;
+      // a run that only saves an earlier pair hands the refused one back, so a refresh follows it.
+      final ticket = _ticket;
+      return inFlight.then(
+        (token) => identical(_refreshedBy, ticket) ? token : accessToken(minRemaining: minRemaining, force: true),
+      );
+    }
     if (_unsaved == null) {
       final access = _accessToken;
       final expires = _expiresAt;
@@ -454,9 +471,20 @@ class TokenKeeper {
       }
       final refreshToken = _refreshToken;
       if (refreshToken == null) throw const AccountSignedOut();
-      final pair = await client.refresh(refreshToken);
+      TokenPair pair;
+      try {
+        pair = await client.refresh(refreshToken);
+      } on AccountError catch (e) {
+        if (e.code != 'network') rethrow;
+        // The site may have rotated the token before the answer was lost, and it accepts the retired one again only
+        // for a short while: ask once more now, not at the next use (which may be minutes away).
+        await _delay(_refreshRetryPause);
+        if (epoch != _epoch) throw const AccountSignedOut();
+        pair = await client.refresh(refreshToken);
+      }
       // Signed out or re-signed in while the request was out: its answer belongs to a session that is gone.
       if (epoch != _epoch) throw const AccountSignedOut();
+      _refreshedBy = ticket;
       _refreshToken = pair.refreshToken;
       _accessToken = pair.accessToken;
       _expiresAt = pair.expiresAt;

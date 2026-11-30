@@ -22,12 +22,16 @@ class _FakeClient implements AccountClient {
   final List<String> refreshed = [];
   final List<Completer<TokenPair>> gates = [];
   Object? failure;
+
+  /// Failures for the next refreshes, one each, before [failure] and the normal answers.
+  final List<Object> failures = [];
   int serial = 0;
 
   @override
   Future<TokenPair> refresh(String refreshToken) async {
     refreshed.add(refreshToken);
     if (gates.isNotEmpty) return gates.removeAt(0).future;
+    if (failures.isNotEmpty) throw failures.removeAt(0);
     if (failure != null) throw failure!;
     serial++;
     return TokenPair(
@@ -293,7 +297,9 @@ void main() {
     var clock = DateTime.utc(2026, 11, 26, 12);
     late _FakeClient fake;
     late List<TokenPair> saved;
+    late List<Duration> pauses;
     Future<void> Function(TokenPair)? onSave;
+    Future<void> Function()? onPause;
 
     TokenKeeper keeper({String? refresh = 'ref0', TokenPair? pair}) => TokenKeeper(
       client: fake,
@@ -304,6 +310,10 @@ void main() {
         await onSave?.call(p);
       },
       now: () => clock,
+      delay: (d) async {
+        pauses.add(d);
+        await onPause?.call();
+      },
     );
 
     TokenPair fresh([int minutes = 15]) => TokenPair(
@@ -316,7 +326,9 @@ void main() {
       clock = DateTime.utc(2026, 11, 26, 12);
       fake = _FakeClient(() => clock);
       saved = [];
+      pauses = [];
       onSave = null;
+      onPause = null;
     });
 
     test('a fresh token is returned without a request', () async {
@@ -489,7 +501,54 @@ void main() {
       await expectLater(k.accessToken(), throwsA(isA<AccountError>()));
       fake.failure = null;
       expect(await k.accessToken(), 'acc1');
-      expect(fake.refreshed, ['ref0', 'ref0', 'ref0']);
+      // The network failure was asked twice (one retry), the other two once each.
+      expect(fake.refreshed, ['ref0', 'ref0', 'ref0', 'ref0']);
+    });
+
+    test('a refresh lost to the network is asked again after a short pause, with the same refresh token', () async {
+      final k = keeper();
+      fake.failures.add(const AccountError('network'));
+      expect(await k.accessToken(), 'acc1');
+      expect(fake.refreshed, ['ref0', 'ref0']);
+      expect(pauses, [const Duration(seconds: 2)]);
+      expect(saved.map((p) => p.refreshToken), ['ref1']);
+    });
+
+    test('two network failures in a row rethrow; any other failure is not asked again', () async {
+      final k = keeper();
+      fake.failures.addAll([const AccountError('network'), const AccountError('network')]);
+      await expectLater(k.accessToken(), throwsA(isA<AccountError>()));
+      expect(fake.refreshed, hasLength(2));
+      fake.failures.add(const AccountError('rate_limited'));
+      await expectLater(k.accessToken(), throwsA(isA<AccountError>()));
+      fake.failures.add(const AccountSignedOut());
+      await expectLater(k.accessToken(), throwsA(isA<AccountSignedOut>()));
+      expect(fake.refreshed, hasLength(4));
+      expect(pauses, hasLength(1));
+    });
+
+    test('a sign-out during the pause drops the retry: no second request', () async {
+      final k = keeper();
+      fake.failures.add(const AccountError('network'));
+      onPause = () async => k.clear();
+      await expectLater(k.accessToken(), throwsA(isA<AccountSignedOut>()));
+      expect(fake.refreshed, ['ref0']);
+    });
+
+    test('a forced call that joins a run which only saves an earlier pair still gets a new token', () async {
+      final k = keeper();
+      onSave = (_) async => throw const FileSystemException('keychain');
+      await expectLater(k.accessToken(), throwsA(isA<FileSystemException>()));
+      // `acc1` is in memory, unsaved. The next run only saves it; a caller just refused with `acc1` joins that run.
+      final saving = Completer<void>();
+      onSave = (_) => saving.future;
+      final plain = k.accessToken();
+      final forced = k.accessToken(force: true);
+      onSave = null;
+      saving.complete();
+      expect(await plain, 'acc1');
+      expect(await forced, 'acc2');
+      expect(fake.refreshed, ['ref0', 'ref1']);
     });
 
     test('adopt takes a pair from the device grant; clear forgets it', () async {

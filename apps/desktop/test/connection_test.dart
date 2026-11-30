@@ -56,6 +56,13 @@ class FakeDelays {
     c.complete();
     await flush();
   }
+
+  /// Finishes the oldest wait of length [d] without moving the clock (the pause before a refresh is asked again).
+  Future<void> finish(Duration d) async {
+    final (_, c) = _pending.removeAt(_pending.indexWhere((p) => p.$1 == d));
+    c.complete();
+    await flush();
+  }
 }
 
 /// A container with the fake bridge, site, opener, clock and waits; the connection is loaded from [settings], with the
@@ -495,6 +502,9 @@ void main() {
       site.refreshError = const AccountError('network');
       bridge.push(const ErrorEvent(code: 'invalid_token', message: 'refused', fatal: true));
       await flush();
+      // The refresh failed on the network: it is asked once more after a short pause, and fails again.
+      expect(c.read(connectionProvider).startPending, isTrue);
+      await delays.finish(const Duration(seconds: 2));
       expect(bridge.count('start'), 1);
       expect(c.read(connectionProvider).startPending, isFalse);
       expect(c.read(sessionProvider).error?.code, 'accounts_unavailable');
@@ -504,7 +514,10 @@ void main() {
       final c = await load(accountSettings);
       now = now.add(const Duration(minutes: 16));
       site.refreshError = const AccountError('network');
-      await notifier(c).start(base);
+      final started = notifier(c).start(base);
+      await flush();
+      await delays.finish(const Duration(seconds: 2));
+      await started;
       final error = c.read(sessionProvider).error!;
       expect(error.code, 'accounts_unavailable');
       expect(error.message, isEmpty);

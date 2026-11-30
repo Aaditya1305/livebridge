@@ -241,8 +241,13 @@ class ConnectionNotifier extends Notifier<ConnectionState> {
     return const ConnectionState();
   }
 
-  TokenKeeper _newKeeper(String? refreshToken) =>
-      TokenKeeper(client: _client, onRefreshed: _saveRefreshToken, refreshToken: refreshToken, now: _now);
+  TokenKeeper _newKeeper(String? refreshToken) => TokenKeeper(
+    client: _client,
+    onRefreshed: _saveRefreshToken,
+    refreshToken: refreshToken,
+    now: _now,
+    delay: _delay,
+  );
 
   Future<void> _saveRefreshToken(TokenPair pair) async {
     final save = _bridge.savePreferences({'accountRefreshToken': pair.refreshToken});
