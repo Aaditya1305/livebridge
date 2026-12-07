@@ -1,8 +1,9 @@
 # LiveBridge realtime protocol v1
 
-Source of truth: `src/frame.ts` and `src/messages.ts` (TypeScript, used by the gateway) and the Swift mirror in
-`apps/desktop/native/LiveBridgeAudio/Sources/LiveBridgeAudioCore/FrameCodec.swift`. Both codecs are tested against
-the same byte-exact fixtures in `fixtures/frames.json` (regenerate with `npm run fixtures`).
+The gateway uses the TypeScript protocol definitions in `src/frame.ts` and `src/messages.ts`. The binary frame
+codec has a Swift mirror in `apps/desktop/native/LiveBridgeAudio/Sources/LiveBridgeAudioCore/FrameCodec.swift`
+and a C++ mirror in `apps/desktop/native/livebridge_core/src/frame_codec.cpp`. All three codecs are tested
+against the same byte-exact fixtures in `fixtures/frames.json` (regenerate with `npm run fixtures`).
 
 ## Endpoints
 
