@@ -1,17 +1,19 @@
-# livebridge
+# LiveBridge desktop app
 
-A new Flutter project.
+From `apps/desktop`, install dependencies, then analyze and test the Flutter app.
 
-## Getting Started
+```sh
+flutter pub get
+flutter analyze
+flutter test
+dart format lib test
+```
 
-This project is a starting point for a Flutter application.
+The formatter uses the 120-column width in [`analysis_options.yaml`](analysis_options.yaml).
+Interface strings live in [`lib/l10n/`](lib/l10n/) as `.arb` files.
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+For an offline-provider session, start the gateway in `PROVIDER_MODE=fake` using the
+[local gateway instructions](../../CONTRIBUTING.md#running-the-app-without-keys).
+In the app, choose **I have my own API keys**, then **Own gateway**, and enter the
+local address and gateway token. The root [contribution guide](../../CONTRIBUTING.md)
+covers platform setup, translation, and native tests.
