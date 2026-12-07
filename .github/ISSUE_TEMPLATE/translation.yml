@@ -1,0 +1,53 @@
+name: Interface translation
+description: A wrong or unnatural text in the app, or a new interface language
+labels: ["translation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The interface is in Uzbek, Russian, Turkish and English. The three translations have not been reviewed by native speakers, so corrections are very welcome.
+
+        You can also fix the text yourself: `CONTRIBUTING.md` → "Translating the interface" shows how, and it works from GitHub's web editor without installing anything.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is this about
+      options:
+        - A text that is wrong, unnatural or unclear
+        - I want to review a whole language
+        - I want to add a new interface language
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: Russian
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: The text as it is now
+      description: Copy it from the app or from `apps/desktop/lib/l10n/app_<language>.arb`, and say on which screen you saw it.
+  - type: textarea
+    id: suggested
+    attributes:
+      label: The text as it should be
+      description: And, if it is a matter of taste, why this wording is better.
+  - type: dropdown
+    id: speaker
+    attributes:
+      label: Your relation to the language
+      options:
+        - Native speaker
+        - Fluent
+        - Learner
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Taking part
+      options:
+        - label: I would like to open the pull request myself

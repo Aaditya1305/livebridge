@@ -417,6 +417,13 @@ and `npm run bench` are the tools that exercise the real providers.
 - **Follow each platform's rules and the law.** Tell people an AI interpreter is in use. Recording and consent laws
   differ by country.
 
+## Contributing
+
+Corrections to the interface text from native speakers, reports about language pairs nobody has measured, tests and
+documentation fixes are all welcome, and most of them need no API keys and no Mac. Start with
+[`CONTRIBUTING.md`](CONTRIBUTING.md) and the issues labelled
+[`good first issue`](https://github.com/JaysonKhan/livebridge/labels/good%20first%20issue).
+
 ## Support the project
 
 LiveBridge is free and open source. If it helps you, you can support its development through

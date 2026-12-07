@@ -1,0 +1,84 @@
+name: Language pair report
+description: How well LiveBridge works for the languages you speak
+labels: ["language-pair"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Speed and quality are measured for Uzbek ↔ English and Russian only. The other pairs work, but nobody has measured them. A few minutes of your experience with another pair tells the project something it cannot find out alone.
+
+        **Do not paste what was actually said in a real call.** Describe it, or use made-up sentences.
+  - type: input
+    id: pair
+    attributes:
+      label: Language pair
+      placeholder: Turkish ↔ German
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Captions only
+        - Incoming audio
+        - Bidirectional speech
+    validations:
+      required: true
+  - type: dropdown
+    id: recognition
+    attributes:
+      label: Was your speech recognised correctly?
+      options:
+        - Almost always
+        - Mostly, with some wrong words
+        - Often wrong
+        - Did not try
+    validations:
+      required: true
+  - type: dropdown
+    id: translation
+    attributes:
+      label: Was the translation right?
+      options:
+        - Almost always
+        - The meaning was right, the wording unnatural
+        - Often wrong
+        - Did not try
+    validations:
+      required: true
+  - type: dropdown
+    id: voice
+    attributes:
+      label: How did the spoken translation sound?
+      options:
+        - Natural
+        - Understandable, with a wrong accent or stress
+        - Hard to understand
+        - Did not use speech
+  - type: input
+    id: delay
+    attributes:
+      label: Delay
+      description: Roughly how long after you stopped speaking the translation appeared or was heard.
+      placeholder: about 2 seconds
+  - type: textarea
+    id: details
+    attributes:
+      label: What went wrong, and when
+      description: Kinds of mistakes (names, numbers, long sentences, a dialect), with made-up examples if that helps.
+  - type: input
+    id: setup
+    attributes:
+      label: App version, operating system, meeting app
+      placeholder: 1.2.2, Windows 11, Google Meet
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How the app connects
+      options:
+        - Hosted service (signed in with an account)
+        - Own keys
+        - Own gateway

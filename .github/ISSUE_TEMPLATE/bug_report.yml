@@ -1,0 +1,73 @@
+name: Bug report
+description: Something does not work the way the README or the app says it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. Issues are public, so:
+
+        - **Never paste API keys, access tokens, or the text of a real conversation.**
+        - A problem with an account or a payment on the hosted service belongs in **Report a problem** inside the app, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Mode: Captions only
+        2. Start session, hold Space, speak
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part
+      options:
+        - The desktop app on macOS
+        - The desktop app on Windows
+        - The gateway (running my own)
+        - Building or testing from source
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release you installed (for example 1.2.2), or the commit you built from.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15.1 on Apple Silicon, Windows 11 24H2, Ubuntu 24.04 …
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How the app connects
+      options:
+        - Hosted service (signed in with an account)
+        - Own keys
+        - Own gateway
+        - Fake providers (PROVIDER_MODE=fake)
+        - Not about a session
+  - type: input
+    id: session
+    attributes:
+      label: Mode and language pair
+      placeholder: Bidirectional speech, Uzbek ↔ English
+  - type: textarea
+    id: logs
+    attributes:
+      label: Messages, logs, screenshots
+      description: The error text the app showed, or the gateway's log lines. Check them for keys and tokens before pasting.
+      render: text

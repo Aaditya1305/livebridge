@@ -1,0 +1,43 @@
+name: Feature request
+description: Something LiveBridge does not do yet
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `IMPLEMENTATION_STATUS.md` lists what is known to be missing ("Not built") and what is known to be weak. If your idea is there, say so: it helps to know someone wants it.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The situation
+      description: What were you doing, and where did the app fall short? A real case is worth more than a general wish.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like to happen
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part
+      multiple: true
+      options:
+        - Desktop app (interface)
+        - Audio on macOS
+        - Audio on Windows
+        - Gateway
+        - Documentation
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Taking part
+      options:
+        - label: I would like to work on this myself
+        - label: I can test it on my machine when it exists
