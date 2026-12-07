@@ -383,6 +383,15 @@ docs/                                  Setup guide, privacy, benchmark, contract
 npm run typecheck && npm test                              # protocol, gateway, provider adapters
 (cd apps/desktop/native/LiveBridgeAudio && swift test)     # audio engine
 (cd apps/desktop && flutter analyze && flutter test)       # app
+apps/desktop/native/livebridge_core/tests/run.sh           # C++ audio core with a system compiler
+```
+
+On Windows, run the C++ audio core tests with CMake and CTest from the repository root:
+
+```powershell
+cmake -S apps/desktop/native/livebridge_core -B build/core  # configure the C++ test build
+cmake --build build/core --config Release                  # build the core and its tests
+ctest --test-dir build/core -C Release --output-on-failure # run the C++ tests
 ```
 
 No automated test calls a real API: they use deterministic fake providers or local mock servers. `npm run probe`
