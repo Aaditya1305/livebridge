@@ -1,7 +1,8 @@
-# Flutter ↔ Swift bridge contract
+# Flutter ↔ native audio bridge contract
 
-The Swift audio engine owns devices, audio buffers, playback and the gateway WebSocket. Flutter only sends low-rate
-commands and receives captions, state and throttled meters. No PCM ever crosses this bridge.
+The native audio host is implemented in Swift on macOS and C++ on Windows. It owns devices, audio buffers, playback,
+and the gateway WebSocket. Flutter sends low-rate commands and receives captions, state, and throttled meters.
+Audio PCM stays in the native host.
 
 ## MethodChannel `livebridge/control`
 
@@ -10,7 +11,7 @@ All arguments and results are standard-codec maps/lists. A failed call throws `P
 | Method | Arguments | Result |
 |---|---|---|
 | `listDevices` | — | `List<Map>`: `uid` String, `name` String, `inputChannels` int, `outputChannels` int, `sampleRate` double, `transport` String (`builtin`, `usb`, `bluetooth`, `virtual`, `aggregate`, `other`; Windows reports `virtual` (by name), `bluetooth` or `usb` (from the driver the endpoint's topology connector leads to), else `other`), `isDefaultInput` bool, `isDefaultOutput` bool |
-| `listAudioProcesses` | — | `List<Map>`: `pid` int, `bundleId` String, `name` String, `isPlaying` bool — processes that currently own an audio object |
+| `listAudioProcesses` | — | `List<Map>`: `pid` int, `bundleId` String (the bundle identifier on macOS and the lowercase executable filename on Windows), `name` String, `isPlaying` bool — processes that currently own an audio object |
 | `loadSettings` | — | `Map` of everything saved so far (missing keys absent): the `start` config keys plus the preference keys below. The secret items (see "Secret items") come from the Keychain / Credential Manager under the keys `accessToken`, `accountRefreshToken`, `elevenlabsApiKey` and `geminiApiKey` — each only when present — the rest from UserDefaults / the settings file |
 | `saveSettings` | any subset of the `start` config keys and preference keys | — (the given keys are **merged** into what is stored; a `null` value removes a key — for a secret item this deletes it, an absent key leaves it untouched; if a secret cannot be written the call fails with `settings_failed`) |
 | `languageNames` | `codes` [String], `locale` String | Map code → name of each language in the interface language `locale`, from the system's locale data (first letter capitalised); a code the system has no name for is left out |
@@ -123,8 +124,9 @@ Each event is a map with a `type` key.
 ## Analytics
 
 The native side keeps a local log of **numbers only** — timings, counts, error codes, ratings. It never contains
-transcript or translation text, and nothing is sent anywhere. One JSON object per line in
-`~/Library/Application Support/LiveBridge/analytics.jsonl`.
+transcript or translation text. The file contains one JSON object per line. On macOS it is at
+`~/Library/Application Support/LiveBridge/analytics.jsonl`. On Windows it is at
+`%APPDATA%\LiveBridge\analytics.jsonl`. See [telemetry](telemetry-api.md) for the optional upload of analytics records.
 
 `analyticsSummary` returns:
 
