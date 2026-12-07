@@ -70,7 +70,7 @@ the balance fell (19 021 → 18 652 units); Top up opened the checkout page; sig
 | One own-keys session per caller address; a newer one replaces the older (`session_replaced`) | tests; live |
 | Synthesis is charged when its first audio arrives, not before | tests only |
 | A device signed out on the site ends its running session (`invalid_token`); the usage is still charged | tests on both sides; not run against a real sign-out |
-| The request limiter forgets addresses that have been quiet for a minute | no test of its own |
+| The request limiter forgets addresses that have been quiet for a minute | `request-limiter.test.ts` |
 | App: a refresh lost to the network is asked once more after 2 s; a forced refresh never returns the refused token | tests only |
 
 ## Environment (M0)

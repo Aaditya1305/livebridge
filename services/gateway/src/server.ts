@@ -29,6 +29,7 @@ import { Admission, type Ticket } from "./admission.ts";
 import type { Config } from "./config.ts";
 import type { Logger } from "./log.ts";
 import { createRealProviders } from "./providers/real.ts";
+import { createRequestLimiter } from "./request-limiter.ts";
 import {
   ProviderError,
   type ProviderFactory,
@@ -208,21 +209,7 @@ export function createGateway({
     );
   };
 
-  let sweptAt = 0;
-  const rateLimited = (ip: string) => {
-    const now = Date.now();
-    const cutoff = now - 60_000;
-    // Once a minute, addresses that have gone quiet are forgotten: the map holds only recent callers.
-    if (now - sweptAt >= 60_000) {
-      sweptAt = now;
-      for (const [address, seen] of recentRequests)
-        if (seen.at(-1)! <= cutoff) recentRequests.delete(address);
-    }
-    const hits = (recentRequests.get(ip) ?? []).filter((t) => t > cutoff);
-    hits.push(now);
-    recentRequests.set(ip, hits);
-    return hits.length > SESSION_REQUESTS_PER_MINUTE;
-  };
+  const rateLimited = createRequestLimiter(SESSION_REQUESTS_PER_MINUTE, recentRequests);
 
   let voices: { list: Voice[]; at: number } | undefined;
   /** The cached list while it is fresh; otherwise the provider's, falling back to the stale one when it fails. */
