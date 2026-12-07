@@ -221,4 +221,12 @@ class DiagnosticLog {
       // The next write notices.
     }
   }
+
+  /// Closes the log file; later lines stay in memory only. Windows cannot delete a folder that holds an open file.
+  void close() {
+    final file = _file;
+    if (file == null) return;
+    _closeQuietly(file);
+    _file = null;
+  }
 }

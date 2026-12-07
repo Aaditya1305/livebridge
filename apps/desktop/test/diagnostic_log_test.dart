@@ -115,6 +115,7 @@ void main() {
 
     test('file rotates past its limit and the next run sees the earlier run', () async {
       final first = await DiagnosticLog.open(temp, now: now);
+      addTearDown(first.close);
       for (var i = 0; i < 3000; i++) {
         first.add('turn', 'first-run #$i ${'fill ' * 18}');
       }
@@ -124,6 +125,7 @@ void main() {
 
       clock = DateTime(2026, 11, 27, 11, 0, 0);
       final second = await DiagnosticLog.open(temp, now: now);
+      addTearDown(second.close);
       second.add('state', 'second-run');
       final text = second.text();
       expect(text, contains('first-run #2999'));
