@@ -5,7 +5,7 @@
   "engines": { "node": ">=22.18" },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test 'packages/protocol/test/*.test.ts' 'services/gateway/test/*.test.ts' 'tests/integration/*.test.ts'",
+    "test": "node --test \"packages/protocol/test/*.test.ts\" \"services/gateway/test/*.test.ts\" \"tests/integration/*.test.ts\"",
     "gateway": "node services/gateway/src/main.ts",
     "fixtures": "node packages/protocol/scripts/make-fixtures.ts",
     "probe": "node services/gateway/scripts/probe.ts",

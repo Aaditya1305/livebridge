@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import WebSocket from "ws";
 import {
   decodeFrame,
@@ -364,7 +364,8 @@ export async function startFakeSite(options: {
   const skew = options.skewSeconds ?? 60;
   // Short on purpose: unix socket paths are limited to ~104 bytes on macOS.
   const dir = mkdtempSync(join(tmpdir(), "lbs-"));
-  const socketPath = join(dir, "s");
+  // Windows has no unix socket paths for node:http; a named pipe stands in for one there.
+  const socketPath = process.platform === "win32" ? `\\\\.\\pipe\\${basename(dir)}` : join(dir, "s");
   /** Every request that passed verification. */
   const requests: FakeSiteRecord[] = [];
   /** One line per request that failed verification (answered 404, like the real site). */
