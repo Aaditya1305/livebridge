@@ -1,4 +1,4 @@
-# Builds the Windows app and runs the portable core's tests on a Windows machine.
+# Builds the Windows app and runs the portable core's tests and the app's analysis and tests on a Windows machine.
 # Windows support is in progress: captions are implemented and compile here, but nothing is run with audio hardware.
 name: Windows
 
@@ -36,6 +36,19 @@ jobs:
           channel: stable
           flutter-version: "3.47.0"
           cache: true
+
+      # One command per step: in a multi-line PowerShell step only the last command's exit code fails the step.
+      - name: Get the app's packages
+        working-directory: apps/desktop
+        run: flutter pub get
+
+      - name: Analyze the app
+        working-directory: apps/desktop
+        run: flutter analyze
+
+      - name: Test the app
+        working-directory: apps/desktop
+        run: flutter test
 
       - name: Build the Windows app
         working-directory: apps/desktop
